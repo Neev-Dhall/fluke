@@ -171,6 +171,30 @@ export function analyse(n: Normalised, trials: number): Analysis {
   }
 }
 
+/** Largest number of attempts for which the record still clears the confidence bar. 0 if it fails even alone. */
+export function maxBelievableTrials(n: Normalised, confidence = 0.95, cap = 1e9): number {
+  if (!(n.sr > 0) || dsr(n.sr, n.T, 1, n.skew, n.kurt) < confidence) return 0
+  if (dsr(n.sr, n.T, cap, n.skew, n.kurt) >= confidence) return Infinity
+  let lo = 1
+  let hi = cap
+  while (hi - lo > 1) {
+    const mid = Math.floor(Math.sqrt(lo * hi)) === lo ? lo + 1 : Math.floor(Math.sqrt(lo * hi))
+    if (dsr(n.sr, n.T, mid, n.skew, n.kurt) >= confidence) lo = mid
+    else hi = mid
+  }
+  return lo
+}
+
+export const SENSITIVITY_MAX = 100000
+
+/** Skill confidence across 1 to 100,000 attempts, evenly spaced on a log scale. */
+export function sensitivity(n: Normalised, points = 41): { trials: number; skill: number }[] {
+  return Array.from({ length: points }, (_, i) => {
+    const trials = Math.pow(SENSITIVITY_MAX, i / (points - 1))
+    return { trials, skill: n.sr > 0 ? dsr(n.sr, n.T, trials, n.skew, n.kurt) : 0 }
+  })
+}
+
 export const TIER_COPY: Record<Tier, { label: string; line: string }> = {
   solid: { label: 'Hard to explain by luck', line: 'Luck alone rarely produces a record like this. That is not proof it will continue, but the numbers hold up.' },
   promising: { label: 'Promising, not proven', line: 'Better than luck would usually manage, but not by enough to be sure. A longer record would settle it.' },

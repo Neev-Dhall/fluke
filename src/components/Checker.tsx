@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, normalise, PRESETS, TIER_COPY, type Analysis, type ClaimInput } from '../lib/claim'
+import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, maxBelievableTrials, normalise, PRESETS, TIER_COPY, type Analysis, type ClaimInput } from '../lib/claim'
+import { extractClaim, type Extraction } from '../lib/extract'
 import { count, duration, pct, plural } from '../lib/format'
 import { simulateNoSkill } from '../lib/sim'
 import { Num, Segmented } from './Fields'
 import { SimChart } from './SimChart'
+import { TrialsChart } from './TrialsChart'
 
 function initialInput(): ClaimInput {
   const hash = window.location.hash
   if (hash.startsWith('#check?')) return decodeInput(hash.slice(7)) ?? PRESETS[0].input
   return PRESETS[0].input
+}
+
+const AD_EXAMPLE = 'VIP signals: 87% win rate on our last 60 calls! Join now, limited spots'
+
+function limitLine(limit: number): { head: string; body: string } {
+  if (limit === 0) return { head: 'Fails even as a one-off.', body: 'This record would not reach 95% confidence even if it were the only thing they ever tried. You do not need to know how many attempts there were.' }
+  if (!Number.isFinite(limit)) return { head: 'Holds up however many they tried.', body: 'Even picked from a billion attempts this record stays above 95%. The number of attempts is not what decides this one. Whether the numbers are real is.' }
+  if (limit === 1) return { head: 'Believable only if this is the one thing they ever tried.', body: 'A second strategy, account or time window to choose from is enough to drop it below 95% confidence. Almost no seller has tried only one thing.' }
+  return {
+    head: `Believable only if they tried ${count(limit)} things or fewer.`,
+    body: `You do not need the exact number. Ask yourself whether a seller really had no more than ${count(limit)} to choose from, counting every strategy, account and time window, before showing you this one.`,
+  }
 }
 
 function summary(a: Analysis): string {
@@ -19,6 +33,7 @@ function summary(a: Analysis): string {
     `Chance that luck alone produces a record this good: ${pct(a.probLuck)}.`,
     `Skill confidence after correcting for cherry-picking: ${pct(a.skillConfidence)}.`,
     Number.isFinite(a.neededLength) ? `Record needed to be 95% confident: ${duration(a.neededLength, a.n.unit, a.n.periodsPerYear)}.` : '',
+    a.n.sr > 0 ? limitLine(maxBelievableTrials(a.n)).head : '',
     'Educational estimate, not financial advice.',
   ].filter(Boolean).join('\n')
 }
@@ -27,10 +42,13 @@ export function Checker() {
   const [input, setInput] = useState<ClaimInput>(initialInput)
   const [seed, setSeed] = useState(1)
   const [copied, setCopied] = useState('')
+  const [advert, setAdvert] = useState('')
+  const [read, setRead] = useState<Extraction | 'none' | null>(null)
   const set = (patch: Partial<ClaimInput>) => setInput((s) => ({ ...s, ...patch }))
 
   const parsed = useMemo(() => normalise(input), [input])
   const analysis = useMemo(() => (parsed.ok ? analyse(parsed.value, input.trials) : null), [parsed, input.trials])
+  const limit = useMemo(() => (analysis && analysis.n.sr > 0 ? maxBelievableTrials(analysis.n) : 0), [analysis])
   const sim = useMemo(() => (analysis && analysis.n.sr > 0 ? simulateNoSkill(analysis.n, analysis.trials, seed) : null), [analysis, seed])
 
   useEffect(() => {
@@ -46,6 +64,11 @@ export function Checker() {
     } catch {
       setCopied('failed')
     }
+  }
+  const readAdvert = () => {
+    const found = extractClaim(advert)
+    setRead(found ?? 'none')
+    if (found) set(found.patch)
   }
   const activePreset = PRESETS.find((p) => encodeInput(p.input) === encodeInput(input) && input.mode !== 'paste')?.id
 
@@ -65,7 +88,26 @@ export function Checker() {
 
       <div className="checker">
         <form className="card form" onSubmit={(e) => e.preventDefault()}>
-          <h2>1. What are they claiming?</h2>
+          <div className="advert">
+            <label htmlFor="advert">Have their advert? Paste it and Fluke fills in the claim</label>
+            <textarea id="advert" rows={3} placeholder={AD_EXAMPLE} value={advert} onChange={(e) => { setAdvert(e.target.value); setRead(null) }} />
+            <div className="advertrow">
+              <button type="button" className="solid" disabled={!advert.trim()} onClick={readAdvert}>Read the claim</button>
+              <button type="button" className="link" onClick={() => { setAdvert(AD_EXAMPLE); setRead(null) }}>Use an example</button>
+            </div>
+            <div aria-live="polite">
+              {read === 'none' && <p className="hint">No win rate or return found in that text. Enter the claim below.</p>}
+              {read && read !== 'none' && (
+                <p className="hint readout">
+                  <strong>Found:</strong> {read.found.join(', ')}.
+                  {read.assumed.length > 0 && <> <strong>Assumed:</strong> {read.assumed.join('; ')}.</>} Check the boxes below.
+                </p>
+              )}
+            </div>
+            <p className="hint">Read on your device by pattern matching. Nothing is sent anywhere.</p>
+          </div>
+
+          <h2 className="h2gap">1. What are they claiming?</h2>
           <Segmented
             label="Type of claim"
             value={input.mode}
@@ -217,6 +259,14 @@ export function Checker() {
                     </p>
                   )}
                   {analysis.n.notes.map((note) => <p key={note} className="callout">{note}</p>)}
+
+                  <figure className="simfig limitfig">
+                    <figcaption>
+                      <strong>{limitLine(limit).head}</strong>
+                    </figcaption>
+                    <p className="limitbody">{limitLine(limit).body}</p>
+                    <TrialsChart n={analysis.n} trials={analysis.trials} limit={limit} />
+                  </figure>
 
                   {sim && (
                     <figure className="simfig">

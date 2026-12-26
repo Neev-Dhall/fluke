@@ -133,3 +133,58 @@ describe('simulation', () => {
     expect(r.curves.filter((c) => c.skilled)).toHaveLength(1)
   })
 })
+
+import { extractClaim } from './extract'
+import { maxBelievableTrials, sensitivity } from './claim'
+
+describe('reading an advert', () => {
+  it('reads win-rate claims', () => {
+    const a = extractClaim('🚀 87% win rate on our last 60 calls! Join VIP')!
+    expect(a.patch).toMatchObject({ mode: 'trades', winRatePct: 87, trades: 60, rewardRisk: 0.3 })
+    expect(a.assumed).toHaveLength(1)
+    const b = extractClaim('52 wins out of our last 60 calls! Risk reward 1:0.5')!
+    expect(b.patch).toMatchObject({ mode: 'trades', winRatePct: 86.7, trades: 60, rewardRisk: 0.5 })
+    expect(b.assumed).toHaveLength(0)
+    expect(extractClaim('Win rate: 72%, 1,240 trades, R:R 1:2')!.patch).toMatchObject({ winRatePct: 72, trades: 1240, rewardRisk: 2 })
+  })
+  it('reads return claims and converts them to monthly', () => {
+    expect(extractClaim('Our bot made 8% a month for a year with only one losing month')!.patch).toMatchObject({ mode: 'returns', monthlyReturnPct: 8, months: 12, bumpiness: 'losing', losingMonths: 1 })
+    expect(extractClaim('3% monthly over 3 years, never had a losing month')!.patch).toMatchObject({ monthlyReturnPct: 3, months: 36, losingMonths: 0 })
+    const yearly = extractClaim('40% per year for the last 5 years')!
+    expect(yearly.patch.monthlyReturnPct).toBeCloseTo(2.84, 2)
+    expect(yearly.patch).toMatchObject({ months: 60, bumpiness: 'vol', monthlyVolPct: 5 })
+    const grew = extractClaim('I turned $1,000 into $10k in 6 months')!
+    expect(grew.patch.months).toBe(6)
+    expect(grew.patch.monthlyReturnPct).toBeCloseTo(46.8, 1)
+    expect(extractClaim('5x in 12 months')!.patch.monthlyReturnPct).toBeCloseTo(14.4, 1)
+    expect(extractClaim('Up 120% in the last 2 years, tested 300 strategies')!.patch).toMatchObject({ months: 24, trials: 300 })
+  })
+  it('returns null when there is no claim', () => {
+    expect(extractClaim('Join our premium group today, link in bio')).toBeNull()
+    expect(extractClaim('')).toBeNull()
+  })
+})
+
+describe('sensitivity to the number of attempts', () => {
+  it('finds the last number of attempts that still passes', () => {
+    const fund = normalise(PRESETS[3].input)
+    const signals = normalise(PRESETS[0].input)
+    if (!fund.ok || !signals.ok) throw new Error('presets must parse')
+    const limit = maxBelievableTrials(signals.value)
+    expect(limit).toBeGreaterThanOrEqual(1)
+    expect(limit).toBeLessThan(100)
+    expect(dsr(signals.value.sr, 60, limit, signals.value.skew, signals.value.kurt)).toBeGreaterThanOrEqual(0.95)
+    expect(dsr(signals.value.sr, 60, limit + 1, signals.value.skew, signals.value.kurt)).toBeLessThan(0.95)
+    expect(maxBelievableTrials(fund.value)).toBeGreaterThan(20)
+    expect(maxBelievableTrials({ ...signals.value, sr: 0.01 })).toBe(0)
+    expect(maxBelievableTrials({ ...signals.value, sr: 5 })).toBe(Infinity)
+  })
+  it('never rises as attempts increase', () => {
+    const n = normalise(PRESETS[2].input)
+    if (!n.ok) throw new Error('preset must parse')
+    const s = sensitivity(n.value)
+    expect(s[0].trials).toBe(1)
+    expect(s[s.length - 1].trials).toBeCloseTo(100000, 3)
+    for (let i = 1; i < s.length; i++) expect(s[i].skill).toBeLessThanOrEqual(s[i - 1].skill + 1e-9)
+  })
+})

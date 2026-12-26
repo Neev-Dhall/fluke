@@ -13,6 +13,8 @@ Built for the Global FinTech Innovation Challenge 2026.
 ## What it does
 
 - **Check a claim.** Enter what the seller says (win rate and number of trades, or monthly returns, or paste the raw numbers) and how many strategies they could have picked it from. Fluke returns a plain-English verdict, a skill-confidence score, how long a record would be needed to be sure, and how many random attempts it takes to produce the same record by luck.
+- **Paste the advert.** Drop in the seller's own words ("87% win rate on our last 60 calls") and Fluke fills in the claim, listing what it found and what it had to assume. It is pattern matching on your device, not an AI service.
+- **No guessing needed.** Nobody knows how many strategies a seller really tried, so Fluke turns the question round: it shows the largest number of attempts for which the record would still be believable, and how the verdict moves from 1 to 100,000.
 - **See the luck.** Every verdict comes with a live simulation: that many traders with zero skill and the same risk, drawn against the claim, with a count of how many beat it.
 - **Too-good-to-be-true check.** Records smoother than any real fund are flagged for hidden risk or fabrication instead of being passed as skill.
 - **Spot the fluke.** A game: four equity curves, one skilled trader and three who are each the luckiest of 50 coin-flippers. Pick one, then watch the next two years.
@@ -67,6 +69,7 @@ Stack: React, TypeScript and Vite. No runtime dependencies beyond React and self
 ## Layout
 
 - `src/lib/stats.ts` – normal distribution, PSR, DSR, expected maximum Sharpe, seeded random numbers
+- `src/lib/extract.ts` – reading a claim out of pasted advert text
 - `src/lib/claim.ts` – turning a claim into statistics, verdict tiers, share links, example claims
 - `src/lib/sim.ts` – zero-skill trader simulation and game rounds
 - `src/components/` – checker, simulation chart, game, guide
