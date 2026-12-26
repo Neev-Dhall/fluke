@@ -14,6 +14,8 @@ Built for the Global FinTech Innovation Challenge 2026.
 
 - **Check a claim.** Enter what the seller says (win rate and number of trades, or monthly returns, or paste the raw numbers) and how many strategies they could have picked it from. Fluke returns a plain-English verdict, a skill-confidence score, how long a record would be needed to be sure, and how many random attempts it takes to produce the same record by luck.
 - **Paste the advert.** Drop in the seller's own words ("87% win rate on our last 60 calls") and Fluke fills in the claim, listing what it found and what it had to assume. It is pattern matching on your device, not an AI service.
+- **Or drop in a screenshot.** Most of these adverts are images on Telegram and Instagram. Upload or paste the screenshot and the text is read on your device (Tesseract compiled to WebAssembly, served from this site); the image is never uploaded.
+- **Save the verdict as an image.** One click makes a 1200×630 card with the verdict, the confidence and the key numbers, ready for a group chat. It never includes pasted data.
 - **No guessing needed.** Nobody knows how many strategies a seller really tried, so Fluke turns the question round: it shows the largest number of attempts for which the record would still be believable, and how the verdict moves from 1 to 100,000.
 - **See the luck.** Every verdict comes with a live simulation: that many traders with zero skill and the same risk, drawn against the claim, with a count of how many beat it.
 - **Too-good-to-be-true check.** Records smoother than any real fund are flagged for hidden risk or fabrication instead of being passed as skill.
@@ -70,6 +72,8 @@ Stack: React, TypeScript and Vite. No runtime dependencies beyond React and self
 
 - `src/lib/stats.ts` – normal distribution, PSR, DSR, expected maximum Sharpe, seeded random numbers
 - `src/lib/extract.ts` – reading a claim out of pasted advert text
+- `src/lib/ocr.ts` – reading the text of a screenshot in a web worker
+- `src/lib/card.ts` – drawing the verdict card on a canvas
 - `src/lib/claim.ts` – turning a claim into statistics, verdict tiers, share links, example claims
 - `src/lib/sim.ts` – zero-skill trader simulation and game rounds
 - `src/components/` – checker, simulation chart, game, guide
@@ -78,7 +82,7 @@ Stack: React, TypeScript and Vite. No runtime dependencies beyond React and self
 
 - **AI assistance:** the code was written with substantial help from Devin, an AI software engineer, directed and reviewed by the author.
 - **Prior work:** the idea draws on the author's earlier Python research repository on backtest overfitting (PSR, DSR). No code was reused; this project is a new TypeScript codebase written for the challenge.
-- **Third-party resources:** React, Vite, Vitest, and the Fraunces, Inter and JetBrains Mono typefaces (SIL Open Font License). No external data or APIs; all data is simulated or entered by the user.
+- **Third-party resources:** React, Vite, Vitest, Tesseract.js with its English language data (Apache 2.0), and the Fraunces, Inter and JetBrains Mono typefaces (SIL Open Font License). No external data or APIs; all data is simulated or entered by the user.
 
 ## References
 
