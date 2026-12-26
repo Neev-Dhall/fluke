@@ -379,8 +379,8 @@ export function Checker() {
                       <strong>A win rate hides the size of the losses.</strong> Strategies that win {Math.round(input.winRatePct / 10)} times in 10 often do it by letting losers run or doubling down, then give it all back in one trade. Ask for the largest single loss and the worst month.
                     </p>
                   )}
-                  {!analysis.tooSmooth && analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && (
-                    <p className="callout">Pure luck is an unlikely explanation here, but the record is too short to be confident how big the edge really is.</p>
+                  {analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && (
+                    <p className="callout">Luck alone is an unlikely explanation, yet the skill confidence stays under 95%. With only {duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)} to go on, a record this strong is measured too loosely to be sure it beats the best of {plural(analysis.trials, 'attempt')}.</p>
                   )}
                   {analysis.trials === 1 && analysis.naiveConfidence - analysis.skillConfidence < 0.001 && (
                     <p className="callout">You said this is the only thing they ever tried. That is rare. Try 100 above and see how much of the verdict survives.</p>
