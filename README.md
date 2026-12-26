@@ -47,7 +47,7 @@ DSR = Φ( (SR − SR₀)·√(T − 1) / √(1 − γ₃·SR + (γ₄ − 1)/4·
 
 Also reported:
 
-- the chance that at least one of `N` zero-skill traders matches the record, `1 − Φ(SR·√(T − 1))^N`;
+- the chance that at least one of `N` zero-skill traders matches the record: `1 − Φ(SR·√(T − 1))^N` for returns, and the exact binomial odds of a break-even trader winning that often for win-rate claims;
 - the shortest record at which DSR reaches 95%, found by search;
 - the `N` at which `SR₀` equals the claimed `SR`.
 
@@ -58,6 +58,10 @@ A win-rate claim (win rate `p`, average win ÷ average loss `R`) is treated as a
 - It tests luck only. It cannot detect invented numbers or hidden risk that has not blown up yet.
 - Attempts are assumed independent; similar strategies count as fewer attempts.
 - Estimates are rough for records under about 30 periods.
+- Skill confidence is not the probability that the seller is skilled. It is how firmly the record beats what luck alone would produce.
+- The no-skill benchmark is break-even. It does not subtract what a rising market or cash would have paid.
+- Claims summarised as a win rate or an average return are filled in with stated assumptions (for example the size of wins against losses), and the verdict can change with them. The page shows the verdict across a range.
+- Win-rate records too consistent for real trading (per-trade Sharpe above 0.6, or no losses at all) get "Too good to be true?", never a pass.
 - Passing the test does not mean an edge will last. This is an educational tool, not financial advice.
 
 ## Run it
@@ -69,7 +73,7 @@ npm test         # unit tests for the statistics, claim parsing and simulation
 npm run build    # static site in dist/
 ```
 
-Stack: React, TypeScript and Vite. No runtime dependencies beyond React and self-hosted fonts. Charts are hand-written canvas and SVG.
+Stack: React, TypeScript and Vite. Runtime dependencies: React, Tesseract.js (for reading screenshots) and self-hosted fonts. Charts are hand-written canvas and SVG.
 
 ## Layout
 

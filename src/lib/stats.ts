@@ -94,6 +94,24 @@ export function probLuckBeats(sr: number, T: number, N: number): number {
   return -Math.expm1(N * Math.log(Math.max(single, 1e-300)))
 }
 
+/** Exact chance of at least k wins in T independent trades that each win with probability p. */
+export function binomialTail(T: number, k: number, p: number): number {
+  if (k <= 0) return 1
+  if (k > T) return 0
+  const lp = Math.log(p)
+  const lq = Math.log1p(-p)
+  // log of C(T, k) p^k q^(T-k), then walk up the tail with the pmf recurrence
+  let logPmf = k * lp + (T - k) * lq
+  for (let i = 1; i <= k; i++) logPmf += Math.log((T - k + i) / i)
+  let term = Math.exp(logPmf)
+  let sum = term
+  for (let i = k; i < T && term > sum * 1e-17; i++) {
+    term *= ((T - i) / (i + 1)) * (p / (1 - p))
+    sum += term
+  }
+  return Math.min(1, sum)
+}
+
 /** Smallest track length at which the deflated Sharpe ratio reaches `confidence`. Infinity if never. */
 export function minTrackLength(sr: number, N: number, skew = 0, kurt = 3, confidence = 0.95): number {
   if (sr <= 0) return Infinity

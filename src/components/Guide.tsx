@@ -73,6 +73,9 @@ export function Method() {
             <li>It assumes attempts are independent. Similar strategies count as fewer attempts.</li>
             <li>Very short records (under about 30 periods) make every estimate rough.</li>
             <li>Passing the test does not mean the edge will last.</li>
+            <li>Skill confidence is not the probability that the seller is skilled. It is how firmly the record beats what luck alone would produce.</li>
+            <li>The no-skill benchmark is break-even. It does not subtract what a rising market or a savings account would have paid, so a record that only rode the market can pass.</li>
+            <li>A claim summarised as a win rate or an average return is filled in with assumptions, which the page lists. Change them and the verdict can change.</li>
           </ul>
         </div>
       </div>

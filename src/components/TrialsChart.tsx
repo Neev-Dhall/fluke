@@ -11,7 +11,7 @@ export function TrialsChart({ n, trials, limit }: { n: Normalised; trials: numbe
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.trials).toFixed(1)},${y(p.skill).toFixed(1)}`).join('')
   return (
     <div className="trialschart">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Skill confidence falls from ${Math.round(pts[0].skill * 100)}% at one attempt to ${Math.round(pts[pts.length - 1].skill * 100)}% at 100,000 attempts.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Skill confidence is ${Math.round(pts[0].skill * 100)}% at one attempt and ${Math.round(pts[pts.length - 1].skill * 100)}% at 100,000 attempts.`}>
         <rect className="tc-pass" x="0" y="0" width={W} height={y(0.95)} />
         <line className="tc-bar" x1="0" x2={W} y1={y(0.95)} y2={y(0.95)} />
         {limit >= 1 && limit < SENSITIVITY_MAX && <line className="tc-limit" x1={x(limit)} x2={x(limit)} y1="0" y2={H} />}

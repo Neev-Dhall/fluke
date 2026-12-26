@@ -1,4 +1,4 @@
-import { dsr, expectedMaxSharpe, luckyTrialsNeeded, minTrackLength, moments, normInv, probLuckBeats, psr } from './stats'
+import { binomialTail, dsr, expectedMaxSharpe, luckyTrialsNeeded, minTrackLength, moments, normInv, probLuckBeats, psr } from './stats'
 
 export type Mode = 'returns' | 'trades' | 'paste'
 export type Period = 'day' | 'week' | 'month'
@@ -50,17 +50,36 @@ export interface Normalised {
   mean: number // per-period mean (fraction, or risk units for trades)
   sd: number
   notes: string[]
+  /** Win probability and average win ÷ average loss, for win-rate claims. */
+  trade?: { p: number; R: number }
 }
 
 export type ParseResult = { ok: true; value: Normalised } | { ok: false; error: string }
 
+const MONTH_WORD = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+
+/** Numbers from pasted text, plus how many entries could not be read. Dates and labels are skipped, not counted as data. */
+export function readSeries(text: string, kind: 'returns' | 'equity' = 'returns'): { values: number[]; dropped: number } {
+  let t = text
+    .toLowerCase()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    // dates: 2024-01-31, 31/01/2024, Jan 2024, January '24, Q1 2024
+    .replace(/\b\d{4}-\d{1,2}(?:-\d{1,2})?\b/g, ' ')
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+    .replace(new RegExp(`\\b(?:\\d{1,2} )?${MONTH_WORD}\\.?,? ?'?(?:(?:19|20)?\\d{2})?\\b`, 'g'), ' ')
+    .replace(/\bq[1-4] ?(?:19|20)\d{2}\b/g, ' ')
+    // accounting negatives: (6.1) means -6.1
+    .replace(/\(\s*([\d.,]+)\s*%?\s*\)/g, ' -$1 ')
+    .replace(/[%$£€+]/g, '')
+  // 12,500 is one account value, not two numbers
+  if (kind === 'equity') t = t.replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
+  const tokens = t.split(/[\s,;:|]+/).filter((s) => s.length > 0)
+  const values = tokens.map(Number).filter((x) => Number.isFinite(x))
+  return { values, dropped: tokens.length - values.length }
+}
+
 export function parseSeries(text: string): number[] {
-  return text
-    .split(/[\s,;]+/)
-    .map((s) => s.replace(/[%$£€]/g, '').trim())
-    .filter((s) => s.length > 0)
-    .map(Number)
-    .filter((x) => Number.isFinite(x))
+  return readSeries(text).values
 }
 
 export function normalise(input: ClaimInput): ParseResult {
@@ -106,10 +125,12 @@ export function normalise(input: ClaimInput): ParseResult {
     const sd = Math.sqrt(p * q) * (R + 1)
     const skew = (q - p) / Math.sqrt(p * q)
     const kurt = (1 - 6 * p * q) / (p * q) + 3
-    return { ok: true, value: { sr: mean / sd, T, skew, kurt, unit: 'trade', periodsPerYear: null, mean, sd, notes } }
+    return { ok: true, value: { sr: mean / sd, T, skew, kurt, unit: 'trade', periodsPerYear: null, mean, sd, notes, trade: { p, R } } }
   }
 
-  let xs = parseSeries(input.pasted)
+  const series = readSeries(input.pasted, input.pastedKind)
+  let xs = series.values
+  if (series.dropped > 0) notes.push(`${series.dropped} ${series.dropped === 1 ? 'entry' : 'entries'} could not be read as a number and ${series.dropped === 1 ? 'was' : 'were'} left out. Check that no losses are missing.`)
   if (input.pastedKind === 'equity') {
     if (xs.some((x) => x <= 0)) return { ok: false, error: 'Account values must all be above zero.' }
     xs = xs.slice(1).map((x, i) => x / xs[i] - 1)
@@ -120,9 +141,15 @@ export function normalise(input: ClaimInput): ParseResult {
   if (xs.length > 20000) return { ok: false, error: 'More than 20,000 data points is not supported.' }
   const m = moments(xs)
   if (!(m.sd > 0)) return { ok: false, error: 'The returns never change, so there is nothing to test.' }
+  // Skew and tails measured on a short sample are unreliable, and a lucky run flatters both.
+  // They may widen the margin of error, never narrow it below the bell-curve case.
+  const sr = m.mean / m.sd
+  const flattering = 1 - m.skew * sr + ((m.kurt - 1) / 4) * sr * sr < 1 + (sr * sr) / 2
+  const skew = flattering ? 0 : m.skew
+  const kurt = flattering ? 3 : m.kurt
   return {
     ok: true,
-    value: { sr: m.mean / m.sd, T: m.n, skew: m.skew, kurt: m.kurt, unit: input.period, periodsPerYear: PERIODS_PER_YEAR[input.period], mean: m.mean, sd: m.sd, notes },
+    value: { sr, T: m.n, skew, kurt, unit: input.period, periodsPerYear: PERIODS_PER_YEAR[input.period], mean: m.mean, sd: m.sd, notes },
   }
 }
 
@@ -130,6 +157,8 @@ export type Tier = 'solid' | 'smooth' | 'promising' | 'coinflip' | 'fluke' | 'no
 
 /** Annualised Sharpe above this is rarely sustained by any real fund. */
 export const TOO_SMOOTH_SHARPE = 3
+/** Per-trade Sharpe above this (for example 80% wins at 1:1) is beyond what real traders sustain. */
+export const TOO_GOOD_TRADE_SHARPE = 0.6
 
 export interface Analysis {
   n: Normalised
@@ -156,7 +185,9 @@ export function tierFor(skill: number, sr: number): Tier {
 export function analyse(n: Normalised, trials: number): Analysis {
   const N = Math.max(1, Math.round(trials))
   const skillConfidence = dsr(n.sr, n.T, N, n.skew, n.kurt)
-  const tooSmooth = n.periodsPerYear !== null && n.sr * Math.sqrt(n.periodsPerYear) > TOO_SMOOTH_SHARPE
+  const tooSmooth = n.periodsPerYear !== null ? n.sr * Math.sqrt(n.periodsPerYear) > TOO_SMOOTH_SHARPE : n.sr > TOO_GOOD_TRADE_SHARPE
+  // Win-rate claims: the exact chance a break-even trader wins this often, with no bell-curve shortcut.
+  const exact = n.trade && n.sr > 0 ? binomialTail(n.T, Math.ceil(n.trade.p * n.T - 1e-9), 1 / (1 + n.trade.R)) : null
   const tier = tierFor(skillConfidence, n.sr)
   return {
     n,
@@ -165,9 +196,9 @@ export function analyse(n: Normalised, trials: number): Analysis {
     luckBenchmark: expectedMaxSharpe(N, n.T),
     skillConfidence,
     naiveConfidence: psr(n.sr, n.T, n.skew, n.kurt, 0),
-    probLuck: n.sr > 0 ? probLuckBeats(n.sr, n.T, N) : 1,
+    probLuck: n.sr <= 0 ? 1 : exact !== null ? -Math.expm1(N * Math.log1p(-Math.min(exact, 1 - 1e-16))) : probLuckBeats(n.sr, n.T, N),
     neededLength: minTrackLength(n.sr, N, n.skew, n.kurt, 0.95),
-    luckyTrials: n.sr > 0 ? luckyTrialsNeeded(n.sr, n.T) : 1,
+    luckyTrials: n.sr <= 0 ? 1 : exact !== null ? (exact > 0 ? 1 / exact : Infinity) : luckyTrialsNeeded(n.sr, n.T),
     // Luck cannot explain it, but neither can any honest strategy: do not show that as a pass.
     tier: tier === 'solid' && tooSmooth ? 'smooth' : tier,
     tooSmooth,
@@ -200,7 +231,7 @@ export function sensitivity(n: Normalised, points = 41): { trials: number; skill
 
 export const TIER_COPY: Record<Tier, { label: string; line: string }> = {
   solid: { label: 'Hard to explain by luck', line: 'If these numbers are real, luck alone rarely produces a record like this. Fluke cannot check that they are real, so ask for a broker-verified record before you trust it.' },
-  smooth: { label: 'Too good to be true?', line: 'Luck does not explain this record. Nor does honest trading: it is smoother than the best funds in the world manage. Suspect hidden risk or invented numbers.' },
+  smooth: { label: 'Too good to be true?', line: 'Luck does not explain this record. Nor does honest trading: it is more consistent than the best funds in the world manage. Suspect hidden risk or invented numbers.' },
   promising: { label: 'Promising, not proven', line: 'Better than luck would usually manage, but not by enough to be sure. A longer record would settle it.' },
   coinflip: { label: 'Could easily be luck', line: 'A lucky no-skill trader could plausibly show the same record. Treat it as unproven.' },
   fluke: { label: 'Probably a fluke', line: 'This is about what you would expect from the luckiest of the no-skill attempts. Nothing here shows skill.' },

@@ -29,10 +29,13 @@ export function extractClaim(text: string): Extraction | null {
   const assumed: string[] = []
   const patch: Partial<ClaimInput> = {}
 
-  const pool = m(`${NUM} ?\\+? ?(?:different |separate |[a-z]+ )?(?:strategies|bots|accounts|coins|pairs|settings|systems|algos|algorithms|portfolios|parameters|backtests|variations|combinations|versions)`)
+  const pool = m(`${NUM} ?\\+? ?(?:different |separate |[a-z]+ )?(?:strategies|bots|accounts|coins|pairs|settings|systems|algos|algorithms|portfolios|parameters|backtests|variations|combinations|versions)(?! (?:managed|under management|funded|opened|served|trust|use|joined|and counting))`)
   if (pool && Number(pool[1]) >= 1) {
     patch.trials = Math.min(1e6, Math.round(Number(pool[1])))
     found.push(`picked from ${patch.trials}`)
+  } else {
+    // Never carry the count over from an earlier advert.
+    patch.trials = 100
   }
 
   const price = m(`[$£€] ?${NUM} ?(?:usd |gbp |eur )?(?:/|a|per|each|every|p/)? ?(monthly|month|mo\\b|m\\b|weekly|week|wk\\b|yearly|year|yr\\b|annually)`) ?? m(`${NUM} ?(?:usd|gbp|eur|dollars|pounds|euros) ?(?:/|a|per|each|every|p/)? ?(monthly|month|mo\\b|m\\b|weekly|week|wk\\b|yearly|year|yr\\b|annually)`)
@@ -96,17 +99,26 @@ export function extractClaim(text: string): Extraction | null {
 
   let monthly: number | null = null
   let label = ''
+  let headline = ''
   const per = m(`${NUM} ?% ?(?:profit |returns? |gains? |roi )?(?:a|per|/|each|every|an)? ?(day|daily|week|weekly|month|monthly|year|yearly|annual|annually|annum|p\\.? ?a\\b|apy|apr)`) ?? m(`(?:average |avg )?(monthly|weekly|daily|annual|yearly) (?:returns?|profit|gains?|roi)\\D{0,12}${NUM} ?%`)
+  const recent = per ? null : m(`${NUM} ?% ?(?:profit |returns? |gains? |roi |up )?(?:in the |in |over the |for the )?(?:last|this|past) (week|month)\\b`)
+  const sharpe = m(`sharpe(?: ratio)?\\D{0,12}${NUM}`)
   if (per) {
     const first = /^\d/.test(per[1])
     const pctValue = Number(first ? per[1] : per[2])
     const word = first ? per[2] : per[1]
     const r = pctValue / 100
+    headline = String(first ? per[1] : per[2])
     if (/^da/.test(word)) monthly = Math.pow(1 + r, 21) - 1
     else if (/^week/.test(word)) monthly = Math.pow(1 + r, 52 / 12) - 1
     else if (/^month/.test(word)) monthly = r
     else monthly = Math.pow(1 + r, 1 / 12) - 1
     label = `${pctValue}% ${/^da/.test(word) ? 'a day' : /^week/.test(word) ? 'a week' : /^month/.test(word) ? 'a month' : 'a year'}`
+  } else if (recent) {
+    const r = Number(recent[1]) / 100
+    headline = recent[1]
+    monthly = recent[2] === 'week' ? Math.pow(1 + r, 52 / 12) - 1 : r
+    label = `${recent[1]}% in one ${recent[2]}`
   } else if (months) {
     const grew = m(`[$£€]? ?${NUM} ?(k|m)? ?(?:in)?to ?[$£€]? ?${NUM} ?(k|m)?`)
     const mult = m(`${NUM} ?x\\b`) ?? m(`\\bx ?${NUM}`)
@@ -125,11 +137,35 @@ export function extractClaim(text: string): Extraction | null {
       label = `${growth}× growth`
     } else if (total) {
       growth = 1 + Number(total[1]) / 100
+      headline = total[1]
       label = `${total[1]}% in total`
     }
     if (growth !== null && growth > 0) monthly = Math.pow(growth, 1 / months) - 1
   }
+  if (sharpe && monthly === null && Number(sharpe[1]) > 0 && Number(sharpe[1]) < 50) {
+    // A Sharpe ratio fixes return ÷ risk, which is all the test needs. Index-like swings are assumed for scale.
+    patch.mode = 'returns'
+    patch.bumpiness = 'vol'
+    patch.monthlyVolPct = 5
+    patch.monthlyReturnPct = round((Number(sharpe[1]) / Math.sqrt(12)) * 5, 2)
+    found.push(`Sharpe ratio ${sharpe[1]}`)
+    if (months && Math.round(months) >= 3) {
+      patch.months = Math.min(1200, Math.round(months))
+      found.push(`${patch.months} months`)
+    } else {
+      patch.months = 12
+      assumed.push('12 months (no length stated)')
+    }
+    assumed.push('5% monthly swings, like a stock index (only the ratio matters to the verdict)')
+    return { patch, found, assumed, fee }
+  }
   if (monthly === null || !Number.isFinite(monthly)) return null
+  // "Lost 40%", "down 20%", "-5% a year": a loss, not a gain.
+  if (headline && monthly > 0 && new RegExp(`(?:\\blost|\\blos(?:s|es|ing)(?: of)?|\\bdown|\\bdropped|\\bfell|\\bminus|(?:^|[^\\w%.])-) ?(?:by |about |over |around |of )?${headline.replace('.', '\\.')} ?%`).test(t)) {
+    if (per || recent) monthly = -monthly
+    else if (months) monthly = Number(headline) < 100 ? Math.pow(1 - Number(headline) / 100, 1 / months) - 1 : -1
+    label = `a loss of ${label}`
+  }
 
   patch.mode = 'returns'
   patch.monthlyReturnPct = round(monthly * 100, monthly < 0.1 ? 2 : 1)
@@ -138,8 +174,8 @@ export function extractClaim(text: string): Extraction | null {
     patch.months = Math.min(1200, Math.round(months))
     found.push(`${patch.months} months`)
   } else {
-    patch.months = 12
-    assumed.push(months ? '12 months (the stated period is too short to test)' : '12 months (no length stated)')
+    patch.months = months ? 3 : 12
+    assumed.push(months ? '3 months (the stated period is too short to test, so the shortest testable record is used)' : '12 months (no length stated)')
   }
   if (ytd && !span && sinceYears < 1 && months === 6) {
     found.pop()

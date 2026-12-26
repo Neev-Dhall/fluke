@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dsr, expectedMaxZ, gaussian, luckyTrialsNeeded, minTrackLength, moments, mulberry32, normCdf, normInv, probLuckBeats, psr } from './stats'
-import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, normalise, parseSeries, PRESETS } from './claim'
+import { binomialTail, dsr, expectedMaxZ, gaussian, luckyTrialsNeeded, minTrackLength, moments, mulberry32, normCdf, normInv, probLuckBeats, psr } from './stats'
+import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, normalise, parseSeries, PRESETS, readSeries } from './claim'
 import { makeRound, simulateNoSkill } from './sim'
 
 describe('normal distribution', () => {
@@ -186,5 +186,31 @@ describe('sensitivity to the number of attempts', () => {
     expect(s[0].trials).toBe(1)
     expect(s[s.length - 1].trials).toBeCloseTo(100000, 3)
     for (let i = 1; i < s.length; i++) expect(s[i].skill).toBeLessThanOrEqual(s[i - 1].skill + 1e-9)
+  })
+})
+
+describe('exact win-rate odds and pasted data', () => {
+  it('binomial tail matches hand values', () => {
+    expect(binomialTail(10, 8, 0.5)).toBeCloseTo(56 / 1024, 10)
+    expect(binomialTail(60, 0, 0.3)).toBe(1)
+    expect(binomialTail(5, 6, 0.3)).toBe(0)
+  })
+  it('the luck tile agrees with the exact odds for a win-rate claim', () => {
+    const n = normalise({ ...DEFAULT_INPUT, mode: 'trades', winRatePct: 87, trades: 60, rewardRisk: 0.3 })
+    if (!n.ok) throw new Error(n.error)
+    const a = analyse(n.value, 100)
+    const one = binomialTail(60, 53, 1 / 1.3)
+    expect(a.probLuck).toBeCloseTo(1 - Math.pow(1 - one, 100), 8)
+    expect(a.probLuck).toBeGreaterThan(0.85)
+  })
+  it('flags impossible consistency in win-rate claims', () => {
+    const n = normalise({ ...DEFAULT_INPUT, mode: 'trades', winRatePct: 95, trades: 1000, rewardRisk: 1 })
+    if (!n.ok) throw new Error(n.error)
+    expect(analyse(n.value, 1000).tier).toBe('smooth')
+  })
+  it('reads bracketed and unicode losses, skips dates, and counts what it could not read', () => {
+    expect(readSeries('4.2, (6.1), 3.8, \u22127.4').values).toEqual([4.2, -6.1, 3.8, -7.4])
+    expect(readSeries('Jan 2024 1.5%, Feb 2024 2.1%\n2024-03-31: -0.4').values).toEqual([1.5, 2.1, -0.4])
+    expect(readSeries('1,000 1,100 n/a', 'equity')).toEqual({ values: [1000, 1100], dropped: 1 })
   })
 })

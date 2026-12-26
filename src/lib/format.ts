@@ -6,7 +6,7 @@ export function pct(x: number, digits = 0): string {
 }
 
 export function count(x: number): string {
-  if (!Number.isFinite(x)) return 'more than a trillion'
+  if (!Number.isFinite(x) || x >= 1e12) return 'more than a trillion'
   if (x >= 1e9) return `${(x / 1e9).toFixed(x >= 1e10 ? 0 : 1)} billion`
   if (x >= 1e6) return `${(x / 1e6).toFixed(x >= 1e7 ? 0 : 1)} million`
   return Math.round(x).toLocaleString('en-US')

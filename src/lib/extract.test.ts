@@ -144,3 +144,32 @@ describe('advert reader edge cases', () => {
     expect(e.assumed).toEqual([])
   })
 })
+
+describe('adverts that must not be read as good news', () => {
+  const tier = (ad: string) => {
+    const e = extractClaim(ad)!
+    const n = normalise({ ...DEFAULT_INPUT, ...e.patch })
+    if (!n.ok) throw new Error(n.error)
+    return analyse(n.value, e.patch.trials ?? 100).tier
+  }
+  it('reads losses as losses', () => {
+    for (const ad of ['Our members lost 40% last year', 'down 20% in 6 months', '-5% per month for 12 months', 'Our fund returned -5% a year over 10 years']) {
+      expect(extractClaim(ad)!.patch.monthlyReturnPct, ad).toBeLessThan(0)
+      expect(tier(ad), ad).toBe('none')
+    }
+  })
+  it('does not treat customers as attempts, and resets the attempts count', () => {
+    expect(extractClaim('5000+ accounts managed. 92% accuracy')!.patch.trials).toBe(100)
+    expect(extractClaim('best of 400 settings, 8% a month for 12 months')!.patch.trials).toBe(400)
+  })
+  it('reads a single recent period and a stated Sharpe ratio', () => {
+    expect(extractClaim('Made 20% last month')!.patch.monthlyReturnPct).toBe(20)
+    const s = extractClaim('Sharpe ratio 2.1 over 3 years')!
+    expect(s.patch.months).toBe(36)
+    expect(s.patch.monthlyReturnPct! / s.patch.monthlyVolPct!).toBeCloseTo(2.1 / Math.sqrt(12), 2)
+  })
+  it('never passes a short spectacular claim or a no-loss record', () => {
+    expect(tier('300% profit in 2 months')).toBe('fluke')
+    expect(tier('100% win rate over 200 trades. Never lost.')).toBe('smooth')
+  })
+})

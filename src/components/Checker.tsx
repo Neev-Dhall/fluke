@@ -150,7 +150,7 @@ export function Checker() {
           { value: duration(analysis.neededLength, analysis.n.unit, analysis.n.periodsPerYear), label: `needed for 95% confidence. Shown: ${duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)}.` },
           { value: analysis.luckyTrials <= 2 ? '2 or fewer' : count(analysis.luckyTrials), label: 'random attempts before the luckiest looks this good' },
         ] : [],
-        limit: analysis.tier === 'smooth' ? `Smoother than the best funds manage (Sharpe ${analysis.annualSharpe!.toFixed(1)}). Ask for broker-verified statements.` : analysis.n.sr > 0 ? limitLine(limit).head : '',
+        limit: analysis.tier === 'smooth' ? (analysis.annualSharpe !== null ? `Smoother than the best funds manage (Sharpe ${analysis.annualSharpe.toFixed(1)}). Ask for broker-verified statements.` : 'More consistent than real traders manage. Ask for broker-verified statements.') : analysis.n.sr > 0 ? limitLine(limit).head : '',
       })
       const file = new File([blob], 'fluke-verdict.png', { type: 'image/png' })
       // On phones, hand the card to the share sheet so it can go straight into a chat.
@@ -332,7 +332,8 @@ export function Checker() {
               <p className="error">{parsed.error}</p>
             </div>
           )}
-          {analysis && (
+          {read === 'none' && <p className="callout warn" role="status">Nothing to check yet: no win rate or return was found in that text. Enter the claim in the form.</p>}
+          {analysis && read !== 'none' && (
             <>
               <div className={`verdict tier-${analysis.tier}`}>
                 <div>
@@ -369,14 +370,29 @@ export function Checker() {
                     </div>
                   </div>
 
-                  {analysis.tooSmooth && (
+                  {analysis.tooSmooth && analysis.annualSharpe === null && (
+                    <p className="callout warn">
+                      <strong>Too consistent to take at face value.</strong> Winning this often with wins this size is beyond what real traders sustain. Records like this usually mean losses left out, hidden blow-up risk (doubling down on losers) or invented numbers. Ask for broker-verified statements showing every trade.
+                    </p>
+                  )}
+                  {input.mode === 'trades' && (
+                    <p className="callout">
+                      <strong>This verdict depends on how big the wins are next to the losses.</strong> Adverts rarely say. With the same win rate, skill confidence would be {[0.2, 0.5, 1].map((r) => { const alt = normalise({ ...input, rewardRisk: r }); return `${alt.ok ? pct(analyse(alt.value, input.trials).skillConfidence) : 'n/a'} if wins are ${r}× the losses` }).join(', ')}. Ask the seller for the average win and the average loss.
+                    </p>
+                  )}
+                  {input.mode === 'returns' && input.monthlyReturnPct >= 10 && (
+                    <p className="callout warn">
+                      <strong>{input.monthlyReturnPct}% a month is {count(Math.round((Math.pow(1 + input.monthlyReturnPct / 100, 12) - 1) * 100))}% a year.</strong> No fund on record has kept that up. Returns this size come from large bets, and large bets can lose as fast as they win.
+                    </p>
+                  )}
+                  {analysis.tooSmooth && analysis.annualSharpe !== null && (
                     <p className="callout warn">
                       <strong>Too smooth to take at face value.</strong> This works out to a Sharpe ratio of {analysis.annualSharpe!.toFixed(1)} a year. The best funds in the world rarely hold 2. Records this smooth usually mean hidden blow-up risk (doubling down on losers, selling insurance), hand-picked dates or invented numbers. Ask for broker-verified statements.
                     </p>
                   )}
                   {input.mode === 'trades' && input.winRatePct >= 80 && (
                     <p className="callout warn">
-                      <strong>A win rate hides the size of the losses.</strong> Strategies that win {Math.round(input.winRatePct / 10)} times in 10 often do it by letting losers run or doubling down, then give it all back in one trade. Ask for the largest single loss and the worst month.
+                      <strong>A win rate hides the size of the losses.</strong> Strategies that win {Math.round(input.winRatePct)}% of the time often do it by letting losers run or doubling down, then give it all back in one trade. Ask for the largest single loss and the worst month.
                     </p>
                   )}
                   {analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && !(analysis.trials > 1 && analysis.naiveConfidence >= 0.95) && (
@@ -447,7 +463,7 @@ export function Checker() {
           )}
         </div>
       </div>
-      {analysis && !reportSeen && (
+      {analysis && read !== 'none' && !reportSeen && (
         <a className={`peek tier-${analysis.tier}`} href="#verdict" onClick={(e) => { e.preventDefault(); reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
           <span><strong>{TIER_COPY[analysis.tier].label}</strong> {analysis.n.sr > 0 ? `${pct(analysis.skillConfidence)} skill confidence` : ''}</span>
           <span aria-hidden="true">↓</span>
