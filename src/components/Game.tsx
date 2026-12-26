@@ -72,7 +72,7 @@ export function Game() {
         {round.curves.map((c, i) => {
           const state = !revealed ? '' : c.skilled ? 'is-skilled' : 'is-fluke'
           return (
-            <button key={i} type="button" className={`gamecard ${state} ${picked === i ? 'is-picked' : ''}`} onClick={() => pick(i)} disabled={revealed} aria-label={`Trader ${NAMES[i]}`}>
+            <button key={i} type="button" className={`gamecard ${state} ${picked === i ? 'is-picked' : ''}`} onClick={() => pick(i)} disabled={revealed}>
               <span className="gamename">
                 <span>Trader {NAMES[i]}{picked === i ? ' (your pick)' : ''}</span>
                 {done && <em>{c.skilled ? 'real edge' : 'lucky'}</em>}
@@ -108,7 +108,7 @@ export function Game() {
       </div>
       {score.played >= 3 && (
         <p className="callout">
-          After {score.played} rounds you are at {Math.round((score.right / score.played) * 100)}%. Most people land near 25%, the same as guessing. A two-year chart cannot separate a skilled trader from the best of 50 lucky ones, which is why the number of attempts matters more than the chart.
+          After {score.played} rounds you are at {Math.round((score.right / score.played) * 100)}%. Blind guessing gets 25%. A two-year chart cannot separate a skilled trader from the best of 50 lucky ones, which is why the number of attempts matters more than the chart.
         </p>
       )}
     </section>

@@ -117,3 +117,23 @@ describe('presets', () => {
     expect(tier('fund').tier).toBe('solid')
   })
 })
+
+describe('advert reader edge cases', () => {
+  it('treats a 100% win rate as 99% and says so', () => {
+    const e = extractClaim('100% win rate over the last 3 months, 40 signals')!
+    expect(e.patch.mode).toBe('trades')
+    expect(e.patch.winRatePct).toBe(99)
+    expect(e.patch.trades).toBe(40)
+    expect(e.assumed[0]).toMatch(/99% win rate/)
+  })
+  it('ignores a discount when reading total growth', () => {
+    const e = extractClaim('20% off today! Our bot made 300% in 6 months')!
+    expect(e.patch.monthlyReturnPct).toBeCloseTo(26, 0)
+    expect(e.patch.months).toBe(6)
+  })
+  it('reads more ways of stating a price', () => {
+    expect(extractClaim('85% win rate, £30 p/m')!.fee).toBe(30)
+    expect(extractClaim('85% win rate, $99 monthly')!.fee).toBe(99)
+    expect(extractClaim('85% win rate, $600 yearly')!.fee).toBe(50)
+  })
+})

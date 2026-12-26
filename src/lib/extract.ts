@@ -35,8 +35,8 @@ export function extractClaim(text: string): Extraction | null {
     found.push(`picked from ${patch.trials}`)
   }
 
-  const price = m(`[$£€] ?${NUM} ?(?:usd |gbp |eur )?(?:/|a|per|each|every) ?(month|mo\\b|week|wk\\b|year|yr\\b)`) ?? m(`${NUM} ?(?:usd|gbp|eur|dollars|pounds|euros) ?(?:/|a|per|each|every) ?(month|mo\\b|week|wk\\b|year|yr\\b)`)
-  const fee = price ? round(Number(price[1]) * (/^w/.test(price[2]) ? 52 / 12 : /^y/.test(price[2]) ? 1 / 12 : 1), 2) : undefined
+  const price = m(`[$£€] ?${NUM} ?(?:usd |gbp |eur )?(?:/|a|per|each|every|p/)? ?(monthly|month|mo\\b|m\\b|weekly|week|wk\\b|yearly|year|yr\\b|annually)`) ?? m(`${NUM} ?(?:usd|gbp|eur|dollars|pounds|euros) ?(?:/|a|per|each|every|p/)? ?(monthly|month|mo\\b|m\\b|weekly|week|wk\\b|yearly|year|yr\\b|annually)`)
+  const fee = price ? round(Number(price[1]) * (/^w/.test(price[2]) ? 52 / 12 : /^[ya]/.test(price[2]) ? 1 / 12 : 1), 2) : undefined
   if (fee) found.push(`fee of ${fee} a month`)
 
   // Win-rate claims
@@ -50,10 +50,14 @@ export function extractClaim(text: string): Extraction | null {
     trades = Number(ratio[2])
   }
 
+  if (winRate !== null && winRate >= 100) {
+    winRate = 99
+    assumed.push('99% win rate (a record with no losses at all cannot be tested, and should not be believed)')
+  }
   if (winRate !== null && winRate > 0 && winRate < 100) {
     patch.mode = 'trades'
     patch.winRatePct = round(winRate)
-    found.push(`${patch.winRatePct}% win rate`)
+    if (!assumed.length) found.push(`${patch.winRatePct}% win rate`)
     const n = m(`${NUM} ?\\+? ?(?:trades|calls|signals|picks|tips|bets|alerts|setups|positions)`)
     if (n) trades = Number(n[1])
     if (trades !== null && trades >= 5) {
@@ -107,7 +111,8 @@ export function extractClaim(text: string): Extraction | null {
     const grew = m(`[$£€]? ?${NUM} ?(k|m)? ?(?:in)?to ?[$£€]? ?${NUM} ?(k|m)?`)
     const mult = m(`${NUM} ?x\\b`) ?? m(`\\bx ?${NUM}`)
     const word = m(`\\b(doubl|tripl|quadrupl)`)
-    const total = m(`${NUM} ?% ?(?:profit|gains?|returns?|roi|up|growth)?`)
+    // The biggest percentage that is not a discount is the headline figure.
+    const total = [...t.matchAll(new RegExp(`${NUM} ?%(?! ?(?:off|discount|cheaper|commission|fee))`, 'g'))].sort((a, b) => Number(b[1]) - Number(a[1]))[0]
     let growth: number | null = null
     if (grew && money(grew[1], grew[2]) > 0) {
       growth = money(grew[3], grew[4]) / money(grew[1], grew[2])

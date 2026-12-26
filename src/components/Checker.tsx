@@ -15,6 +15,9 @@ function initialInput(): ClaimInput {
   return PRESETS[0].input
 }
 
+/** Made-up monthly returns (%) for the sample button. */
+const SAMPLE_RETURNS = '4.2, -1.1, 3.8, 6.0, -2.4, 1.9, 5.1, 0.7, -3.2, 4.4, 2.6, 7.3, -0.8, 3.1, 1.2, -4.5, 5.9, 2.2, 0.4, 3.6, -1.7, 4.8, 2.9, 1.5'
+
 const AD_EXAMPLE = 'VIP signals: 87% win rate on our last 60 calls! Join now, limited spots'
 
 function limitLine(limit: number): { head: string; body: string } {
@@ -74,6 +77,8 @@ export function Checker() {
   const [ocr, setOcr] = useState<{ state: 'idle' | 'busy' | 'empty' | 'failed'; progress: number }>({ state: 'idle', progress: 0 })
   const [cost, setCost] = useState(initialCost)
   const [dragging, setDragging] = useState(false)
+  const reportRef = useRef<HTMLDivElement>(null)
+  const [reportSeen, setReportSeen] = useState(true)
   const fileRef = useRef<HTMLInputElement>(null)
   const set = (patch: Partial<ClaimInput>) => setInput((s) => ({ ...s, ...patch }))
 
@@ -82,6 +87,14 @@ export function Checker() {
   const limit = useMemo(() => (analysis && analysis.n.sr > 0 ? maxBelievableTrials(analysis.n) : 0), [analysis])
   const fees = costOf(cost.fee, cost.stake, input.mode === 'returns' ? input.monthlyReturnPct / 100 : null)
   const sim = useMemo(() => (analysis && analysis.n.sr > 0 ? simulateNoSkill(analysis.n, analysis.trials, seed) : null), [analysis, seed])
+
+  useEffect(() => {
+    const el = reportRef.current
+    if (!el || !('IntersectionObserver' in window)) return
+    const io = new IntersectionObserver(([entry]) => setReportSeen(entry.isIntersecting || entry.boundingClientRect.top < 0))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
 
   useEffect(() => {
     if (!copied) return
@@ -137,7 +150,7 @@ export function Checker() {
           { value: duration(analysis.neededLength, analysis.n.unit, analysis.n.periodsPerYear), label: `needed for 95% confidence. Shown: ${duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)}.` },
           { value: analysis.luckyTrials <= 2 ? '2 or fewer' : count(analysis.luckyTrials), label: 'random attempts before the luckiest looks this good' },
         ] : [],
-        limit: analysis.n.sr > 0 ? limitLine(limit).head : '',
+        limit: analysis.tier === 'smooth' ? `Smoother than the best funds manage (Sharpe ${analysis.annualSharpe!.toFixed(1)}). Ask for broker-verified statements.` : analysis.n.sr > 0 ? limitLine(limit).head : '',
       })
       const file = new File([blob], 'fluke-verdict.png', { type: 'image/png' })
       // On phones, hand the card to the share sheet so it can go straight into a chat.
@@ -273,6 +286,7 @@ export function Checker() {
               <div className="span2 field">
                 <label htmlFor="pasted">One number per period, separated by spaces, commas or new lines</label>
                 <textarea id="pasted" rows={5} spellCheck={false} placeholder={input.pastedKind === 'returns' ? '2.1, -0.4, 3.3, 1.2, -1.8, 4.0 …' : '10000, 10210, 10169, 10505 …'} value={input.pasted} onChange={(e) => set({ pasted: e.target.value })} />
+                <button type="button" className="link" onClick={() => set({ pasted: SAMPLE_RETURNS, pastedKind: 'returns', period: 'month' })}>Use sample data</button>
                 <p className="hint">Stays in your browser. Nothing is uploaded, and pasted data is never put in share links.</p>
               </div>
               <div>
@@ -311,7 +325,7 @@ export function Checker() {
           </div>
         </form>
 
-        <div className="card report" aria-live="polite">
+        <div className="card report" id="verdict" aria-live="polite" ref={reportRef}>
           {!parsed.ok && (
             <div className="empty">
               <h2>Verdict</h2>
@@ -433,6 +447,12 @@ export function Checker() {
           )}
         </div>
       </div>
+      {analysis && !reportSeen && (
+        <a className={`peek tier-${analysis.tier}`} href="#verdict" onClick={(e) => { e.preventDefault(); reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
+          <span><strong>{TIER_COPY[analysis.tier].label}</strong> {analysis.n.sr > 0 ? `${pct(analysis.skillConfidence)} skill confidence` : ''}</span>
+          <span aria-hidden="true">↓</span>
+        </a>
+      )}
     </section>
   )
 }
