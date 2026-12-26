@@ -181,7 +181,7 @@ export function Checker() {
         <span className="eyebrow">Try a claim you have seen</span>
         <div className="presetrow">
           {PRESETS.map((p) => (
-            <button key={p.id} type="button" className="preset" aria-pressed={activePreset === p.id} onClick={() => setInput(p.input)}>
+            <button key={p.id} type="button" className="preset" aria-pressed={activePreset === p.id} onClick={() => { setInput(p.input); setAdvert(''); setRead(null) }}>
               <strong>{p.title}</strong>
               <span>{p.pitch}</span>
             </button>
