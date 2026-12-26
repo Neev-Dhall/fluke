@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useState } from 'react'
+import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, normalise, PRESETS, TIER_COPY, type Analysis, type ClaimInput } from '../lib/claim'
+import { count, duration, pct, plural } from '../lib/format'
+import { simulateNoSkill } from '../lib/sim'
+import { Num, Segmented } from './Fields'
+import { SimChart } from './SimChart'
+
+function initialInput(): ClaimInput {
+  const hash = window.location.hash
+  if (hash.startsWith('#check?')) return decodeInput(hash.slice(7)) ?? PRESETS[0].input
+  return PRESETS[0].input
+}
+
+function summary(a: Analysis): string {
+  const t = TIER_COPY[a.tier]
+  return [
+    `Fluke verdict: ${t.label}.`,
+    `Record: ${plural(a.n.T, a.n.unit)}, picked from about ${count(a.trials)} attempt${a.trials === 1 ? '' : 's'}.`,
+    `Chance that luck alone produces a record this good: ${pct(a.probLuck)}.`,
+    `Skill confidence after correcting for cherry-picking: ${pct(a.skillConfidence)}.`,
+    Number.isFinite(a.neededLength) ? `Record needed to be 95% confident: ${duration(a.neededLength, a.n.unit, a.n.periodsPerYear)}.` : '',
+    'Educational estimate, not financial advice.',
+  ].filter(Boolean).join('\n')
+}
+
+export function Checker() {
+  const [input, setInput] = useState<ClaimInput>(initialInput)
+  const [seed, setSeed] = useState(1)
+  const [copied, setCopied] = useState('')
+  const set = (patch: Partial<ClaimInput>) => setInput((s) => ({ ...s, ...patch }))
+
+  const parsed = useMemo(() => normalise(input), [input])
+  const analysis = useMemo(() => (parsed.ok ? analyse(parsed.value, input.trials) : null), [parsed, input.trials])
+  const sim = useMemo(() => (analysis && analysis.n.sr > 0 ? simulateNoSkill(analysis.n, analysis.trials, seed) : null), [analysis, seed])
+
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(''), 1800)
+    return () => clearTimeout(t)
+  }, [copied])
+
+  const copy = async (what: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(what)
+    } catch {
+      setCopied('failed')
+    }
+  }
+  const activePreset = PRESETS.find((p) => encodeInput(p.input) === encodeInput(input) && input.mode !== 'paste')?.id
+
+  return (
+    <section id="check" className="section">
+      <div className="presets" role="group" aria-label="Example claims">
+        <span className="eyebrow">Try a claim you have seen</span>
+        <div className="presetrow">
+          {PRESETS.map((p) => (
+            <button key={p.id} type="button" className="preset" aria-pressed={activePreset === p.id} onClick={() => setInput(p.input)}>
+              <strong>{p.title}</strong>
+              <span>{p.pitch}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="checker">
+        <form className="card form" onSubmit={(e) => e.preventDefault()}>
+          <h2>1. What are they claiming?</h2>
+          <Segmented
+            label="Type of claim"
+            value={input.mode}
+            onChange={(mode) => set({ mode })}
+            options={[
+              { value: 'trades', label: 'Win rate' },
+              { value: 'returns', label: 'Returns' },
+              { value: 'paste', label: 'Paste data' },
+            ]}
+          />
+
+          {input.mode === 'trades' && (
+            <div className="grid2">
+              <Num label="Win rate" suffix="%" value={input.winRatePct} onChange={(winRatePct) => set({ winRatePct })} min={1} max={99} />
+              <Num label="Number of trades" value={input.trades} onChange={(trades) => set({ trades })} min={5} />
+              <div className="span2">
+                <Num
+                  label="Average win ÷ average loss"
+                  value={input.rewardRisk}
+                  step={0.1}
+                  min={0.01}
+                  onChange={(rewardRisk) => set({ rewardRisk })}
+                  hint="If they win $30 on a typical winner and lose $100 on a typical loser, enter 0.3. Not stated? High win rates usually mean small wins and big losses, so 0.3 to 0.5 is a fair guess."
+                />
+              </div>
+            </div>
+          )}
+
+          {input.mode === 'returns' && (
+            <div className="grid2">
+              <Num label="Average return per month" suffix="%" step={0.1} value={input.monthlyReturnPct} onChange={(monthlyReturnPct) => set({ monthlyReturnPct })} />
+              <Num label="Track record" suffix="months" value={input.months} onChange={(months) => set({ months })} min={3} />
+              <div className="span2">
+                <span className="label">How bumpy was it? I know the</span>
+                <Segmented
+                  label="How risk is described"
+                  value={input.bumpiness}
+                  onChange={(bumpiness) => set({ bumpiness })}
+                  options={[
+                    { value: 'losing', label: 'Losing months' },
+                    { value: 'vol', label: 'Volatility' },
+                  ]}
+                />
+              </div>
+              <div className="span2">
+                {input.bumpiness === 'losing' ? (
+                  <Num label="Number of losing months" value={input.losingMonths} onChange={(losingMonths) => set({ losingMonths })} min={0} />
+                ) : (
+                  <Num label="Monthly volatility (standard deviation)" suffix="%" step={0.1} value={input.monthlyVolPct} onChange={(monthlyVolPct) => set({ monthlyVolPct })} hint="A stock index is roughly 4 to 5% a month." />
+                )}
+              </div>
+            </div>
+          )}
+
+          {input.mode === 'paste' && (
+            <div className="grid2">
+              <div className="span2 field">
+                <label htmlFor="pasted">One number per period, separated by spaces, commas or new lines</label>
+                <textarea id="pasted" rows={5} spellCheck={false} placeholder={input.pastedKind === 'returns' ? '2.1, -0.4, 3.3, 1.2, -1.8, 4.0 …' : '10000, 10210, 10169, 10505 …'} value={input.pasted} onChange={(e) => set({ pasted: e.target.value })} />
+                <p className="hint">Stays in your browser. Nothing is uploaded, and pasted data is never put in share links.</p>
+              </div>
+              <div>
+                <span className="label">These numbers are</span>
+                <Segmented label="Kind of data" value={input.pastedKind} onChange={(pastedKind) => set({ pastedKind })} options={[{ value: 'returns', label: '% returns' }, { value: 'equity', label: 'Account values' }]} />
+              </div>
+              <div>
+                <span className="label">One number per</span>
+                <Segmented label="Frequency" value={input.period} onChange={(period) => set({ period })} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
+              </div>
+            </div>
+          )}
+
+          <h2 className="h2gap">2. How many did they pick it from?</h2>
+          <p className="hint lead">
+            Sellers show you their best result. Count every strategy, account, coin, time window or setting they could have chosen from. If you cannot know, assume at least 100.
+          </p>
+          <Segmented
+            label="Number of attempts"
+            value={[1, 10, 100, 1000].includes(input.trials) ? input.trials : -1}
+            onChange={(trials) => trials > 0 && set({ trials })}
+            options={[
+              { value: 1, label: 'Just 1' },
+              { value: 10, label: '10' },
+              { value: 100, label: '100' },
+              { value: 1000, label: '1,000' },
+            ]}
+          />
+          <Num label="Or enter a number" value={input.trials} onChange={(trials) => set({ trials })} min={1} max={1000000} />
+        </form>
+
+        <div className="card report" aria-live="polite">
+          {!parsed.ok && (
+            <div className="empty">
+              <h2>Verdict</h2>
+              <p className="error">{parsed.error}</p>
+            </div>
+          )}
+          {analysis && (
+            <>
+              <div className={`verdict tier-${analysis.tier}`}>
+                <div>
+                  <span className="eyebrow">Verdict</span>
+                  <h2 className="verdictlabel">{TIER_COPY[analysis.tier].label}</h2>
+                  <p>{TIER_COPY[analysis.tier].line}</p>
+                </div>
+                <div className="dial" aria-label={`Skill confidence ${pct(analysis.skillConfidence)}`}>
+                  <span className="dialnum">{analysis.n.sr > 0 ? pct(analysis.skillConfidence) : '0%'}</span>
+                  <span className="diallabel">skill confidence</span>
+                  <div className="bar"><i style={{ width: `${analysis.n.sr > 0 ? analysis.skillConfidence * 100 : 0}%` }} /></div>
+                  <span className="dialfoot">95% needed to call it skill</span>
+                </div>
+              </div>
+
+              {analysis.n.sr > 0 && (
+                <>
+                  <div className="tiles">
+                    <div className="tile">
+                      <span className="tilenum">{pct(analysis.probLuck)}</span>
+                      <span className="tiletext">
+                        chance that at least one of {plural(analysis.trials, 'no-skill trader')} posts a record this good
+                      </span>
+                    </div>
+                    <div className="tile">
+                      <span className="tilenum">{duration(analysis.neededLength, analysis.n.unit, analysis.n.periodsPerYear)}</span>
+                      <span className="tiletext">
+                        of this performance needed for 95% confidence. They have shown {duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)}.
+                      </span>
+                    </div>
+                    <div className="tile">
+                      <span className="tilenum">{analysis.luckyTrials <= 2 ? '2 or fewer' : count(analysis.luckyTrials)}</span>
+                      <span className="tiletext">random attempts before the luckiest one is expected to look this good</span>
+                    </div>
+                  </div>
+
+                  {analysis.tooSmooth && (
+                    <p className="callout warn">
+                      <strong>Too smooth to take at face value.</strong> This works out to a Sharpe ratio of {analysis.annualSharpe!.toFixed(1)} a year. The best funds in the world rarely hold 2. Records this smooth usually mean hidden blow-up risk (doubling down on losers, selling insurance), hand-picked dates or invented numbers. Ask for broker-verified statements.
+                    </p>
+                  )}
+                  {!analysis.tooSmooth && analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && (
+                    <p className="callout">Pure luck is an unlikely explanation here, but the record is too short to be confident how big the edge really is.</p>
+                  )}
+                  {analysis.trials === 1 && analysis.naiveConfidence - analysis.skillConfidence < 0.001 && (
+                    <p className="callout">You said this is the only thing they ever tried. That is rare. Try 100 above and see how much of the verdict survives.</p>
+                  )}
+                  {analysis.trials > 1 && analysis.naiveConfidence >= 0.95 && analysis.skillConfidence < 0.95 && (
+                    <p className="callout">
+                      Taken alone this record would pass a standard significance test ({pct(analysis.naiveConfidence)}). It fails only once you account for being the best of {count(analysis.trials)}. That gap is the trick.
+                    </p>
+                  )}
+                  {analysis.n.notes.map((note) => <p key={note} className="callout">{note}</p>)}
+
+                  {sim && (
+                    <figure className="simfig">
+                      <figcaption>
+                        <strong>
+                          We just ran {plural(sim.simulated, 'trader')} with zero skill. {sim.beatCount === 0 ? 'None' : count(sim.beatCount)} beat the claim.
+                        </strong>
+                        <span className="legend">
+                          <i className="lg claim" /> the claim <i className="lg best" /> luckiest no-skill trader <i className="lg rest" /> everyone else
+                        </span>
+                      </figcaption>
+                      <SimChart sim={sim} n={analysis.n} />
+                      <div className="simfoot">
+                        <span>
+                          Each has the same risk as the claim and an edge of exactly zero.
+                          {sim.simulated < analysis.trials ? ` Showing ${count(sim.simulated)} of ${count(analysis.trials)}.` : ''}
+                        </span>
+                        <button type="button" className="ghost" onClick={() => setSeed((s) => s + 1)}>Run again</button>
+                      </div>
+                    </figure>
+                  )}
+                </>
+              )}
+
+              <div className="actions">
+                <button type="button" className="ghost" onClick={() => copy('verdict', summary(analysis))}>{copied === 'verdict' ? 'Copied' : 'Copy verdict'}</button>
+                {input.mode !== 'paste' && (
+                  <button type="button" className="ghost" onClick={() => copy('link', `${window.location.origin}${window.location.pathname}#check?${encodeInput(input)}`)}>
+                    {copied === 'link' ? 'Copied' : 'Copy share link'}
+                  </button>
+                )}
+                {copied === 'failed' && <span className="hint">Copying is blocked in this browser.</span>}
+                <button type="button" className="ghost reset" onClick={() => setInput(DEFAULT_INPUT)}>Reset</button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
