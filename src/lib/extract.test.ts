@@ -136,4 +136,11 @@ describe('advert reader edge cases', () => {
     expect(extractClaim('85% win rate, $99 monthly')!.fee).toBe(99)
     expect(extractClaim('85% win rate, $600 yearly')!.fee).toBe(50)
   })
+  it('reads a results table', () => {
+    const e = extractClaim('GRID BOT PERFORMANCE Annual return: 85% Track record: 3 years Losing months: 2 Backtested on 1,200 parameter combinations')!
+    expect(e.patch.months).toBe(36)
+    expect(e.patch.losingMonths).toBe(2)
+    expect(e.patch.trials).toBe(1200)
+    expect(e.assumed).toEqual([])
+  })
 })

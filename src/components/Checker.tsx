@@ -379,7 +379,7 @@ export function Checker() {
                       <strong>A win rate hides the size of the losses.</strong> Strategies that win {Math.round(input.winRatePct / 10)} times in 10 often do it by letting losers run or doubling down, then give it all back in one trade. Ask for the largest single loss and the worst month.
                     </p>
                   )}
-                  {analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && (
+                  {analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && !(analysis.trials > 1 && analysis.naiveConfidence >= 0.95) && (
                     <p className="callout">Luck alone is an unlikely explanation, yet the skill confidence stays under 95%. With only {duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)} to go on, a record this strong is measured too loosely to be sure it beats the best of {plural(analysis.trials, 'attempt')}.</p>
                   )}
                   {analysis.trials === 1 && analysis.naiveConfidence - analysis.skillConfidence < 0.001 && (
@@ -416,7 +416,7 @@ export function Checker() {
                           We just ran {plural(sim.simulated, 'trader')} with zero skill. {sim.beatCount === 0 ? 'None' : count(sim.beatCount)} beat the claim.
                         </strong>
                         <span className="legend">
-                          <i className="lg claim" /> the claim <i className="lg best" /> luckiest no-skill trader <i className="lg rest" /> everyone else
+                          <span><i className="lg claim" /> the claim</span> <span><i className="lg best" /> luckiest no-skill trader</span> <span><i className="lg rest" /> everyone else</span>
                         </span>
                       </figcaption>
                       <SimChart sim={sim} n={analysis.n} />

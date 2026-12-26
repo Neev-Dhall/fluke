@@ -29,7 +29,7 @@ export function extractClaim(text: string): Extraction | null {
   const assumed: string[] = []
   const patch: Partial<ClaimInput> = {}
 
-  const pool = m(`${NUM} ?\\+? ?(?:different |separate )?(?:strategies|bots|accounts|coins|pairs|settings|systems|algos|algorithms|portfolios|parameters|backtests|variations|combinations|versions)`)
+  const pool = m(`${NUM} ?\\+? ?(?:different |separate |[a-z]+ )?(?:strategies|bots|accounts|coins|pairs|settings|systems|algos|algorithms|portfolios|parameters|backtests|variations|combinations|versions)`)
   if (pool && Number(pool[1]) >= 1) {
     patch.trials = Math.min(1e6, Math.round(Number(pool[1])))
     found.push(`picked from ${patch.trials}`)
@@ -88,7 +88,7 @@ export function extractClaim(text: string): Extraction | null {
   }
 
   // Return claims
-  const span = m(`(?:for|over|in|during|after|within) (?:the |just |only |under )?(?:last |past |first )?${QTY} ?-?${UNIT}`) ?? m(`(?:last|past) ${QTY} ?-?${UNIT}`) ?? m(`(\\d+(?:\\.\\d+)?) ?-?${UNIT}s? (?:track|record|history|of)`)
+  const span = m(`(?:for|over|in|during|after|within) (?:the |just |only |under )?(?:last |past |first )?${QTY} ?-?${UNIT}`) ?? m(`(?:last|past) ${QTY} ?-?${UNIT}`) ?? m(`(\\d+(?:\\.\\d+)?) ?-?${UNIT}s? (?:track|record|history|of)`) ?? m(`(?:track record|history|period|duration|running)\\D{0,10}${QTY} ?-?${UNIT}`)
   const since = m(`since (?:\\w+ )?((?:19|20)\\d\\d)`)
   const sinceYears = since ? new Date().getFullYear() - Number(since[1]) : 0
   const ytd = /\b(?:ytd|year to date|this year|so far)\b/.test(t)
@@ -146,7 +146,7 @@ export function extractClaim(text: string): Extraction | null {
     assumed.push('6 months (year to date, exact length not stated)')
   }
   const never = m(`(?:no|zero|never (?:had )?(?:a |an )?|without (?:a |an )?(?:single )?|not (?:a |one )(?:single )?)(?:losing|down|negative|red|loss-making) (?:month|week|year)`)
-  const losing = m(`${QTY} (?:losing|down|negative|red) months?`)
+  const losing = m(`${QTY} (?:losing|down|negative|red) months?`) ?? m(`(?:losing|down|negative|red) months?\\W{0,4}${NUM}`)
   if (never || losing) {
     patch.bumpiness = 'losing'
     patch.losingMonths = never ? 0 : qty(losing![1])

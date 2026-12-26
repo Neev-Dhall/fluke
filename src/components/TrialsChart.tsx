@@ -19,11 +19,11 @@ export function TrialsChart({ n, trials, limit }: { n: Normalised; trials: numbe
         <line className="tc-now" x1={x(trials)} x2={x(trials)} y1="0" y2={H} />
       </svg>
       <div className="tc-axis" aria-hidden="true">
-        {['1', '10', '100', '1,000', '10,000', '100,000'].map((t, i) => <span key={t} className={`tc-t${i}`}>{t}</span>)}
+        {['1', '10', '100', '1k', '10k', '100k'].map((t, i) => <span key={t} className={`tc-t${i}`}>{t}</span>)}
       </div>
       <div className="legend tc-legend">
-        <i className="lg" /> skill confidence <i className="lg claim" /> 95% bar <i className="lg best" /> your estimate
-        {limit >= 1 && limit < SENSITIVITY_MAX && <><i className="lg limit" /> last point it passes</>}
+        <span><i className="lg" /> skill confidence</span> <span><i className="lg claim" /> 95% bar</span> <span><i className="lg best" /> your estimate</span>
+        {limit >= 1 && limit < SENSITIVITY_MAX && <span><i className="lg limit" /> last point it passes</span>}
         <span className="tc-x">attempts they picked from →</span>
       </div>
     </div>
