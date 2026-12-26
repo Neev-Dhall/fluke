@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, maxBelievableTrials, normalise, PRESETS, TIER_COPY, type Analysis, type ClaimInput } from '../lib/claim'
 import { drawCard } from '../lib/card'
+import { costOf, INDEX_MONTHLY, type Cost } from '../lib/cost'
 import { extractClaim, type Extraction } from '../lib/extract'
 import { count, duration, pct, plural } from '../lib/format'
 import { simulateNoSkill } from '../lib/sim'
@@ -33,7 +34,24 @@ function claimLine(a: Analysis, input: ClaimInput): string {
   return `The record: ${plural(a.n.T, a.n.unit)} of results, ${from}.`
 }
 
-function summary(a: Analysis): string {
+function costLines(c: Cost, a: Analysis): { head: string; body: string[] } {
+  const body = [`You need ${pct(c.hurdle)} a month just to cover the fee, before you make anything. A stock index has averaged about ${pct(INDEX_MONTHLY)} a month.`]
+  if (c.shareOfClaim !== null) {
+    body.push(c.shareOfClaim >= 1
+      ? 'Even if every word of the advert is true, the fee is bigger than the profit it promises on that much money.'
+      : `Even if every word of the advert is true, the fee takes ${pct(c.shareOfClaim)} of the profit it promises.`)
+  }
+  if (a.tier !== 'solid' && a.tier !== 'smooth') body.push(`If the record is luck, following it earns nothing on average and you are down the ${count(c.yearlyFee)} in fees, plus trading costs.`)
+  return { head: `The fee is ${count(c.yearlyFee)} a year, ${pct(c.yearlyShare)} of the money you would put in.`, body }
+}
+
+function initialCost(): { fee: number; stake: number } {
+  const p = new URLSearchParams(window.location.hash.startsWith('#check?') ? window.location.hash.slice(7) : '')
+  const num = (k: string) => (p.get(k) && Number(p.get(k)) > 0 ? Number(p.get(k)) : NaN)
+  return { fee: num('fee'), stake: num('stake') }
+}
+
+function summary(a: Analysis, c: Cost | null): string {
   const t = TIER_COPY[a.tier]
   return [
     `Fluke verdict: ${t.label}.`,
@@ -42,6 +60,7 @@ function summary(a: Analysis): string {
     `Skill confidence after correcting for cherry-picking: ${pct(a.skillConfidence)}.`,
     Number.isFinite(a.neededLength) ? `Record needed to be 95% confident: ${duration(a.neededLength, a.n.unit, a.n.periodsPerYear)}.` : '',
     a.n.sr > 0 ? limitLine(maxBelievableTrials(a.n)).head : '',
+    c ? `${costLines(c, a).head} ${costLines(c, a).body[0]}` : '',
     'Educational estimate, not financial advice.',
   ].filter(Boolean).join('\n')
 }
@@ -53,12 +72,15 @@ export function Checker() {
   const [advert, setAdvert] = useState('')
   const [read, setRead] = useState<Extraction | 'none' | null>(null)
   const [ocr, setOcr] = useState<{ state: 'idle' | 'busy' | 'empty' | 'failed'; progress: number }>({ state: 'idle', progress: 0 })
+  const [cost, setCost] = useState(initialCost)
+  const [dragging, setDragging] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const set = (patch: Partial<ClaimInput>) => setInput((s) => ({ ...s, ...patch }))
 
   const parsed = useMemo(() => normalise(input), [input])
   const analysis = useMemo(() => (parsed.ok ? analyse(parsed.value, input.trials) : null), [parsed, input.trials])
   const limit = useMemo(() => (analysis && analysis.n.sr > 0 ? maxBelievableTrials(analysis.n) : 0), [analysis])
+  const fees = costOf(cost.fee, cost.stake, input.mode === 'returns' ? input.monthlyReturnPct / 100 : null)
   const sim = useMemo(() => (analysis && analysis.n.sr > 0 ? simulateNoSkill(analysis.n, analysis.trials, seed) : null), [analysis, seed])
 
   useEffect(() => {
@@ -79,6 +101,7 @@ export function Checker() {
     const found = extractClaim(text)
     setRead(found ?? 'none')
     if (found) set(found.patch)
+    if (found?.fee) setCost((c) => ({ ...c, fee: found.fee! }))
   }
   const readScreenshot = async (file: Blob | null | undefined) => {
     if (!file || ocr.state === 'busy') return
@@ -116,6 +139,16 @@ export function Checker() {
         ] : [],
         limit: analysis.n.sr > 0 ? limitLine(limit).head : '',
       })
+      const file = new File([blob], 'fluke-verdict.png', { type: 'image/png' })
+      // On phones, hand the card to the share sheet so it can go straight into a chat.
+      if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: 'Fluke verdict' })
+          return setCopied('card')
+        } catch (e) {
+          if ((e as Error).name === 'AbortError') return
+        }
+      }
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -145,8 +178,19 @@ export function Checker() {
 
       <div className="checker">
         <form className="card form" onSubmit={(e) => e.preventDefault()}>
-          <div className="advert">
-            <label htmlFor="advert">Have their advert? Paste the text or a screenshot and Fluke fills in the claim</label>
+          <div
+            className={`advert${dragging ? ' dragging' : ''}`}
+            onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              setDragging(false)
+              const image = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'))
+              if (!image) return
+              e.preventDefault()
+              void readScreenshot(image)
+            }}
+          >
+            <label htmlFor="advert">Have their advert? Paste the text, or paste or drop a screenshot, and Fluke fills in the claim</label>
             <textarea id="advert" rows={3} placeholder={AD_EXAMPLE} value={advert} onChange={(e) => { setAdvert(e.target.value); setRead(null) }} onPaste={onPaste} />
             <div className="advertrow">
               <button type="button" className="solid" disabled={!advert.trim() || ocr.state === 'busy'} onClick={() => readAdvert()}>Read the claim</button>
@@ -258,6 +302,13 @@ export function Checker() {
             ]}
           />
           <Num label="Or enter a number" value={input.trials} onChange={(trials) => set({ trials })} min={1} max={1000000} />
+
+          <h2 className="h2gap">3. What do they charge? <span className="optional">optional</span></h2>
+          <p className="hint lead">Add the price and Fluke shows what the record has to earn before you see a penny.</p>
+          <div className="grid2">
+            <Num label="Fee per month" value={cost.fee} onChange={(fee) => setCost((c) => ({ ...c, fee }))} min={0} />
+            <Num label="Money you would put in" value={cost.stake} onChange={(stake) => setCost((c) => ({ ...c, stake }))} min={0} />
+          </div>
         </form>
 
         <div className="card report" aria-live="polite">
@@ -309,6 +360,11 @@ export function Checker() {
                       <strong>Too smooth to take at face value.</strong> This works out to a Sharpe ratio of {analysis.annualSharpe!.toFixed(1)} a year. The best funds in the world rarely hold 2. Records this smooth usually mean hidden blow-up risk (doubling down on losers, selling insurance), hand-picked dates or invented numbers. Ask for broker-verified statements.
                     </p>
                   )}
+                  {input.mode === 'trades' && input.winRatePct >= 80 && (
+                    <p className="callout warn">
+                      <strong>A win rate hides the size of the losses.</strong> Strategies that win {Math.round(input.winRatePct / 10)} times in 10 often do it by letting losers run or doubling down, then give it all back in one trade. Ask for the largest single loss and the worst month.
+                    </p>
+                  )}
                   {!analysis.tooSmooth && analysis.probLuck < 0.05 && analysis.skillConfidence < 0.95 && (
                     <p className="callout">Pure luck is an unlikely explanation here, but the record is too short to be confident how big the edge really is.</p>
                   )}
@@ -320,6 +376,7 @@ export function Checker() {
                       Taken alone this record would pass a standard significance test ({pct(analysis.naiveConfidence)}). It fails only once you account for being the best of {count(analysis.trials)}. That gap is the trick.
                     </p>
                   )}
+                  {PRESETS.find((p) => p.id === activePreset)?.note && <p className="callout">{PRESETS.find((p) => p.id === activePreset)!.note}</p>}
                   {analysis.n.notes.map((note) => <p key={note} className="callout">{note}</p>)}
 
                   <figure className="simfig limitfig">
@@ -329,6 +386,14 @@ export function Checker() {
                     <p className="limitbody">{limitLine(limit).body}</p>
                     <TrialsChart n={analysis.n} trials={analysis.trials} limit={limit} />
                   </figure>
+
+                  {fees && (
+                    <div className="costbox">
+                      <span className="eyebrow">The price of believing it</span>
+                      <strong>{costLines(fees, analysis).head}</strong>
+                      <ul>{costLines(fees, analysis).body.map((line) => <li key={line}>{line}</li>)}</ul>
+                    </div>
+                  )}
 
                   {sim && (
                     <figure className="simfig">
@@ -354,15 +419,15 @@ export function Checker() {
               )}
 
               <div className="actions">
-                <button type="button" className="ghost" onClick={() => copy('verdict', summary(analysis))}>{copied === 'verdict' ? 'Copied' : 'Copy verdict'}</button>
+                <button type="button" className="ghost" onClick={() => copy('verdict', summary(analysis, fees))}>{copied === 'verdict' ? 'Copied' : 'Copy verdict'}</button>
                 <button type="button" className="ghost" onClick={saveCard}>{copied === 'card' ? 'Saved' : 'Save as image'}</button>
                 {input.mode !== 'paste' && (
-                  <button type="button" className="ghost" onClick={() => copy('link', `${window.location.origin}${window.location.pathname}#check?${encodeInput(input)}`)}>
+                  <button type="button" className="ghost" onClick={() => copy('link', `${window.location.origin}${window.location.pathname}#check?${encodeInput(input)}${fees ? `&fee=${cost.fee}&stake=${cost.stake}` : ''}`)}>
                     {copied === 'link' ? 'Copied' : 'Copy share link'}
                   </button>
                 )}
                 {copied === 'failed' && <span className="hint">That is blocked in this browser.</span>}
-                <button type="button" className="ghost reset" onClick={() => setInput(DEFAULT_INPUT)}>Reset</button>
+                <button type="button" className="ghost reset" onClick={() => { setInput(DEFAULT_INPUT); setCost({ fee: NaN, stake: NaN }); setAdvert(''); setRead(null) }}>Reset</button>
               </div>
             </>
           )}

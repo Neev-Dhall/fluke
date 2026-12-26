@@ -126,7 +126,7 @@ export function normalise(input: ClaimInput): ParseResult {
   }
 }
 
-export type Tier = 'solid' | 'promising' | 'coinflip' | 'fluke' | 'none'
+export type Tier = 'solid' | 'smooth' | 'promising' | 'coinflip' | 'fluke' | 'none'
 
 /** Annualised Sharpe above this is rarely sustained by any real fund. */
 export const TOO_SMOOTH_SHARPE = 3
@@ -156,6 +156,8 @@ export function tierFor(skill: number, sr: number): Tier {
 export function analyse(n: Normalised, trials: number): Analysis {
   const N = Math.max(1, Math.round(trials))
   const skillConfidence = dsr(n.sr, n.T, N, n.skew, n.kurt)
+  const tooSmooth = n.periodsPerYear !== null && n.sr * Math.sqrt(n.periodsPerYear) > TOO_SMOOTH_SHARPE
+  const tier = tierFor(skillConfidence, n.sr)
   return {
     n,
     trials: N,
@@ -166,8 +168,9 @@ export function analyse(n: Normalised, trials: number): Analysis {
     probLuck: n.sr > 0 ? probLuckBeats(n.sr, n.T, N) : 1,
     neededLength: minTrackLength(n.sr, N, n.skew, n.kurt, 0.95),
     luckyTrials: n.sr > 0 ? luckyTrialsNeeded(n.sr, n.T) : 1,
-    tier: tierFor(skillConfidence, n.sr),
-    tooSmooth: n.periodsPerYear !== null && n.sr * Math.sqrt(n.periodsPerYear) > TOO_SMOOTH_SHARPE,
+    // Luck cannot explain it, but neither can any honest strategy: do not show that as a pass.
+    tier: tier === 'solid' && tooSmooth ? 'smooth' : tier,
+    tooSmooth,
   }
 }
 
@@ -196,7 +199,8 @@ export function sensitivity(n: Normalised, points = 41): { trials: number; skill
 }
 
 export const TIER_COPY: Record<Tier, { label: string; line: string }> = {
-  solid: { label: 'Hard to explain by luck', line: 'Luck alone rarely produces a record like this. That is not proof it will continue, but the numbers hold up.' },
+  solid: { label: 'Hard to explain by luck', line: 'If these numbers are real, luck alone rarely produces a record like this. Fluke cannot check that they are real, so ask for a broker-verified record before you trust it.' },
+  smooth: { label: 'Too good to be true?', line: 'Luck does not explain this record. Nor does honest trading: it is smoother than the best funds in the world manage. Suspect hidden risk or invented numbers.' },
   promising: { label: 'Promising, not proven', line: 'Better than luck would usually manage, but not by enough to be sure. A longer record would settle it.' },
   coinflip: { label: 'Could easily be luck', line: 'A lucky no-skill trader could plausibly show the same record. Treat it as unproven.' },
   fluke: { label: 'Probably a fluke', line: 'This is about what you would expect from the luckiest of the no-skill attempts. Nothing here shows skill.' },
@@ -240,6 +244,8 @@ export interface Preset {
   title: string
   pitch: string
   input: ClaimInput
+  /** Shown under the verdict while the preset is selected. */
+  note?: string
 }
 
 export const PRESETS: Preset[] = [
@@ -266,5 +272,12 @@ export const PRESETS: Preset[] = [
     title: 'Long-running fund',
     pitch: '"1.1% a month for 15 years, audited."',
     input: { ...DEFAULT_INPUT, mode: 'returns', months: 180, monthlyReturnPct: 1.1, bumpiness: 'vol', monthlyVolPct: 3, trials: 20 },
+  },
+  {
+    id: 'madoff',
+    title: 'A real one: Madoff',
+    pitch: '"12% a year for 14½ years, 7 losing months."',
+    input: { ...DEFAULT_INPUT, mode: 'returns', months: 174, monthlyReturnPct: 0.95, bumpiness: 'losing', losingMonths: 7, trials: 100 },
+    note: 'These are the returns Fairfield Sentry, the largest fund feeding Bernard Madoff, reported from December 1990 to May 2005, as set out in Harry Markopolos’s 2005 submission to the US SEC. The record beats any luck test because the numbers were invented. A luck test cannot catch that, which is why Fluke also checks whether a record is too smooth to be real.',
   },
 ]
