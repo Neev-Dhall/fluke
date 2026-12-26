@@ -103,7 +103,9 @@ textarea:focus { border-color: var(--ink); }
 .lg.rest { opacity: 0.25; }
 .advert label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .advert textarea { font-family: var(--sans); }
-.advertrow { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.advertrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.filehidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ghost:disabled { opacity: 0.4; cursor: default; }
 .link { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .link:hover { color: var(--ink); }
 .readout { color: var(--ink); background: rgba(29, 122, 79, 0.1); border-radius: 8px; padding: 8px 10px; }

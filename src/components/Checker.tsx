@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { analyse, decodeInput, DEFAULT_INPUT, encodeInput, maxBelievableTrials, normalise, PRESETS, TIER_COPY, type Analysis, type ClaimInput } from '../lib/claim'
+import { drawCard } from '../lib/card'
 import { extractClaim, type Extraction } from '../lib/extract'
 import { count, duration, pct, plural } from '../lib/format'
 import { simulateNoSkill } from '../lib/sim'
@@ -25,6 +26,13 @@ function limitLine(limit: number): { head: string; body: string } {
   }
 }
 
+function claimLine(a: Analysis, input: ClaimInput): string {
+  const from = `picked from ${count(a.trials)} attempt${a.trials === 1 ? '' : 's'}`
+  if (input.mode === 'trades') return `The claim: ${input.winRatePct}% win rate over ${plural(a.n.T, 'trade')}, ${from}.`
+  if (input.mode === 'returns') return `The claim: ${input.monthlyReturnPct}% a month for ${plural(a.n.T, 'month')}, ${from}.`
+  return `The record: ${plural(a.n.T, a.n.unit)} of results, ${from}.`
+}
+
 function summary(a: Analysis): string {
   const t = TIER_COPY[a.tier]
   return [
@@ -44,6 +52,8 @@ export function Checker() {
   const [copied, setCopied] = useState('')
   const [advert, setAdvert] = useState('')
   const [read, setRead] = useState<Extraction | 'none' | null>(null)
+  const [ocr, setOcr] = useState<{ state: 'idle' | 'busy' | 'empty' | 'failed'; progress: number }>({ state: 'idle', progress: 0 })
+  const fileRef = useRef<HTMLInputElement>(null)
   const set = (patch: Partial<ClaimInput>) => setInput((s) => ({ ...s, ...patch }))
 
   const parsed = useMemo(() => normalise(input), [input])
@@ -65,10 +75,57 @@ export function Checker() {
       setCopied('failed')
     }
   }
-  const readAdvert = () => {
-    const found = extractClaim(advert)
+  const readAdvert = (text = advert) => {
+    const found = extractClaim(text)
     setRead(found ?? 'none')
     if (found) set(found.patch)
+  }
+  const readScreenshot = async (file: Blob | null | undefined) => {
+    if (!file || ocr.state === 'busy') return
+    setOcr({ state: 'busy', progress: 0 })
+    setRead(null)
+    try {
+      const { readImage } = await import('../lib/ocr')
+      const text = await readImage(file, (progress) => setOcr({ state: 'busy', progress }))
+      if (!text) return setOcr({ state: 'empty', progress: 0 })
+      setAdvert(text)
+      setOcr({ state: 'idle', progress: 0 })
+      readAdvert(text)
+    } catch {
+      setOcr({ state: 'failed', progress: 0 })
+    }
+  }
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const image = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'))
+    if (!image) return
+    e.preventDefault()
+    void readScreenshot(image)
+  }
+  const saveCard = async () => {
+    if (!analysis) return
+    try {
+      const blob = await drawCard({
+        tone: analysis.tier === 'solid' ? 'green' : analysis.tier === 'none' ? 'muted' : analysis.tier === 'fluke' ? 'red' : 'amber',
+        verdict: TIER_COPY[analysis.tier].label,
+        confidence: analysis.n.sr > 0 ? pct(analysis.skillConfidence) : '0%',
+        claim: claimLine(analysis, input),
+        stats: analysis.n.sr > 0 ? [
+          { value: pct(analysis.probLuck), label: `chance that one of ${plural(analysis.trials, 'no-skill trader')} matches it` },
+          { value: duration(analysis.neededLength, analysis.n.unit, analysis.n.periodsPerYear), label: `needed for 95% confidence. Shown: ${duration(analysis.n.T, analysis.n.unit, analysis.n.periodsPerYear)}.` },
+          { value: analysis.luckyTrials <= 2 ? '2 or fewer' : count(analysis.luckyTrials), label: 'random attempts before the luckiest looks this good' },
+        ] : [],
+        limit: analysis.n.sr > 0 ? limitLine(limit).head : '',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'fluke-verdict.png'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setCopied('card')
+    } catch {
+      setCopied('failed')
+    }
   }
   const activePreset = PRESETS.find((p) => encodeInput(p.input) === encodeInput(input) && input.mode !== 'paste')?.id
 
@@ -89,13 +146,18 @@ export function Checker() {
       <div className="checker">
         <form className="card form" onSubmit={(e) => e.preventDefault()}>
           <div className="advert">
-            <label htmlFor="advert">Have their advert? Paste it and Fluke fills in the claim</label>
-            <textarea id="advert" rows={3} placeholder={AD_EXAMPLE} value={advert} onChange={(e) => { setAdvert(e.target.value); setRead(null) }} />
+            <label htmlFor="advert">Have their advert? Paste the text or a screenshot and Fluke fills in the claim</label>
+            <textarea id="advert" rows={3} placeholder={AD_EXAMPLE} value={advert} onChange={(e) => { setAdvert(e.target.value); setRead(null) }} onPaste={onPaste} />
             <div className="advertrow">
-              <button type="button" className="solid" disabled={!advert.trim()} onClick={readAdvert}>Read the claim</button>
+              <button type="button" className="solid" disabled={!advert.trim() || ocr.state === 'busy'} onClick={() => readAdvert()}>Read the claim</button>
+              <button type="button" className="ghost" disabled={ocr.state === 'busy'} onClick={() => fileRef.current?.click()}>Upload screenshot</button>
+              <input ref={fileRef} type="file" accept="image/*" className="filehidden" aria-label="Screenshot of the advert" onChange={(e) => { void readScreenshot(e.target.files?.[0]); e.target.value = '' }} />
               <button type="button" className="link" onClick={() => { setAdvert(AD_EXAMPLE); setRead(null) }}>Use an example</button>
             </div>
             <div aria-live="polite">
+              {ocr.state === 'busy' && <p className="hint readout">Reading the screenshot on your device… {Math.round(ocr.progress * 100)}%</p>}
+              {ocr.state === 'empty' && <p className="hint">No text found in that image. Try a sharper screenshot, or type the claim.</p>}
+              {ocr.state === 'failed' && <p className="hint">That image could not be read in this browser. Type the claim instead.</p>}
               {read === 'none' && <p className="hint">No win rate or return found in that text. Enter the claim below.</p>}
               {read && read !== 'none' && (
                 <p className="hint readout">
@@ -104,7 +166,7 @@ export function Checker() {
                 </p>
               )}
             </div>
-            <p className="hint">Read on your device by pattern matching. Nothing is sent anywhere.</p>
+            <p className="hint">Text and screenshots are read on your device. Nothing is sent anywhere.</p>
           </div>
 
           <h2 className="h2gap">1. What are they claiming?</h2>
@@ -293,12 +355,13 @@ export function Checker() {
 
               <div className="actions">
                 <button type="button" className="ghost" onClick={() => copy('verdict', summary(analysis))}>{copied === 'verdict' ? 'Copied' : 'Copy verdict'}</button>
+                <button type="button" className="ghost" onClick={saveCard}>{copied === 'card' ? 'Saved' : 'Save as image'}</button>
                 {input.mode !== 'paste' && (
                   <button type="button" className="ghost" onClick={() => copy('link', `${window.location.origin}${window.location.pathname}#check?${encodeInput(input)}`)}>
                     {copied === 'link' ? 'Copied' : 'Copy share link'}
                   </button>
                 )}
-                {copied === 'failed' && <span className="hint">Copying is blocked in this browser.</span>}
+                {copied === 'failed' && <span className="hint">That is blocked in this browser.</span>}
                 <button type="button" className="ghost reset" onClick={() => setInput(DEFAULT_INPUT)}>Reset</button>
               </div>
             </>
