@@ -4,6 +4,8 @@
 
 Trading bots, signal groups and finfluencers all sell on a winning track record. Run enough strategies and one of them always wins. Fluke tells you how likely it is that the record in front of you is that one.
 
+**Try it: [fluke-pi.vercel.app](https://fluke-pi.vercel.app)**
+
 Built for the Global FinTech Innovation Challenge 2026.
 
 ![Fluke checking a signal group's claim](docs/checker.png)
