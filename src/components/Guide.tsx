@@ -59,13 +59,13 @@ export function Method() {
           <p>
             A trader with no skill still gets a positive Sharpe ratio half the time. Out of N such traders, the luckiest is expected to reach about
           </p>
-          <p className="formula">SR₀ = [(1 − γ)·Φ⁻¹(1 − 1/N) + γ·Φ⁻¹(1 − 1/(N·e))] / √(T − 1)</p>
+          <p className="formula" tabIndex={0}>SR₀ = [(1 − γ)·Φ⁻¹(1 − 1/N) + γ·Φ⁻¹(1 − 1/(N·e))] / √(T − 1)</p>
           <p>where T is the length of the record and γ ≈ 0.5772. More attempts or a shorter record both raise this bar.</p>
         </div>
         <div>
           <h3>3. Compare</h3>
           <p>Skill confidence is the deflated Sharpe ratio of Bailey and López de Prado: the confidence that the true Sharpe ratio is above that luck bar, allowing for short records, lopsided payoffs and fat tails.</p>
-          <p className="formula">DSR = Φ( (SR − SR₀)·√(T − 1) / √(1 − γ₃·SR + (γ₄ − 1)/4·SR²) )</p>
+          <p className="formula" tabIndex={0}>DSR = Φ( (SR − SR₀)·√(T − 1) / √(1 − γ₃·SR + (γ₄ − 1)/4·SR²) )</p>
           <p>The chart is a separate check. It simulates the no-skill traders directly and counts how many beat the claim.</p>
           <h3>Limits you should know</h3>
           <ul>
